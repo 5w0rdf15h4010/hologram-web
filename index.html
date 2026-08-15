@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Spectre Daemon | Core Swap v9.9.6</title>
+    <title>Spectre Daemon | Core Swap v9.9.7</title>
     <style>
         body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
         #ui {
@@ -12,11 +12,12 @@
             border-radius: 10px; pointer-events: none; z-index: 10;
         }
         .controls { position: absolute; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 20; }
-        button {
+        button, select {
             padding: 12px 20px; font-weight: bold; cursor: pointer;
             background: rgba(0, 242, 255, 0.1); color: #00f2ff;
             border: 2px solid #00f2ff; border-radius: 5px;
             transition: all 0.3s; pointer-events: auto; min-width: 180px;
+            font-family: inherit;
         }
         button:hover { background: rgba(0, 242, 255, 0.3); box-shadow: 0 0 10px #00f2ff; }
         #edit-btn.active { background: #ffaa00; color: #000; border-color: #ffaa00; box-shadow: 0 0 15px #ffaa00; }
@@ -27,37 +28,93 @@
             text-transform: uppercase; pointer-events: none; opacity: 0;
             transition: opacity 0.3s; text-shadow: 0 0 20px #00f2ff; z-index: 5;
         }
-        video { transform: scaleX(-1); position: absolute; opacity: 0; }
+        video { transform: scaleX(-1); position: absolute; opacity: 0; pointer-events: none; }
+        #start {
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            background: #000; color: #00f2ff; font-family: inherit; font-size: 16px; cursor: pointer;
+            z-index: 100; text-align: center; line-height: 1.6; padding: 20px; box-sizing: border-box;
+        }
+        #errbox {
+            position: absolute; bottom: 0; left: 0; right: 0; background: rgba(120,0,0,0.85); color: #fff;
+            font-size: 12px; padding: 10px; display: none; z-index: 200; max-height: 40%; overflow: auto;
+            white-space: pre-wrap; font-family: monospace;
+        }
+        #help-btn { min-width: auto; width: 44px; align-self: flex-end; }
+        #help-overlay {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.75); z-index: 150;
+            display: none; align-items: center; justify-content: center;
+        }
+        #help-panel {
+            background: rgba(0,15,30,0.97); border: 2px solid #00f2ff; border-radius: 10px;
+            color: #cdefff; padding: 24px 28px; max-width: 420px; width: 88%;
+            box-shadow: 0 0 25px rgba(0,242,255,0.35);
+        }
+        #help-panel h2 { color: #00f2ff; margin-top: 0; font-size: 16px; letter-spacing: 2px; }
+        #help-panel table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 14px; }
+        #help-panel td { padding: 5px 0; border-bottom: 1px solid rgba(0,242,255,0.15); }
+        #help-panel td:first-child { color: #ffaa00; font-weight: bold; white-space: nowrap; padding-right: 14px; }
+        #help-panel button { width: 100%; min-width: 0; }
     </style>
 </head>
 <body>
 
+    <div id="start">TOCA PARA ACTIVAR EL NUCLEO<br><span style="font-size:12px;color:#088">requiere permiso de camara</span></div>
+
     <div id="hud-alert">CORE READY</div>
 
     <div class="controls">
+        <select id="camSelect" title="Elegir camara"></select>
         <button id="pause-btn" onclick="togglePause()">LINK ACTIVO</button>
         <button id="edit-btn" onclick="toggleEdit()">MODO: NAVEGACIÓN</button>
+        <button id="help-btn" onclick="toggleHelp()" title="Instrucciones">?</button>
+    </div>
+
+    <div id="help-overlay" onclick="if(event.target===this) toggleHelp()">
+      <div id="help-panel">
+        <h2>[ CONTROLES ]</h2>
+        <table>
+          <tr><td>2 manos abiertas</td><td>separar/juntar = escala</td></tr>
+          <tr><td>1 puño</td><td>mover = rota el nucleo</td></tr>
+          <tr><td>1 mano abierta, deslizar</td><td>cambia de forma</td></tr>
+          <tr><td>MODO EXTRACCIÓN + dedo índice</td><td>deforma partículas</td></tr>
+          <tr><td>Teclas 1-6</td><td>forma directa</td></tr>
+          <tr><td>Tecla H o ?</td><td>esta ayuda</td></tr>
+        </table>
+        <button onclick="toggleHelp()">CERRAR</button>
+      </div>
     </div>
 
     <div id="ui">
-        <b>[ SPECTRE DAEMON v9.9.6 ]</b><br>
+        <b>[ SPECTRE DAEMON v9.9.7 ]</b><br>
         SISTEMA: <span id="statusText">ONLINE</span><br>
         MOTOR: <span id="shapeText">MÖBIUS CORE</span>
     </div>
 
-    <video id="video" playsinline></video>
+    <div id="errbox"></div>
+
+    <video id="video" playsinline muted></video>
 
     <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 
-    <script>
+    <script type="module">
+        import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+        const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+        function showAlertGlobal(text) { window.showAlert(text); }
+        function showError(msg) {
+            console.error(msg);
+            const box = document.getElementById('errbox');
+            box.style.display = 'block';
+            box.textContent += '\n' + msg;
+        }
+
         let scene, camera, renderer, points, geometry;
-        const particleCount = 24000;
+        const particleCount = 20000;
         let isPaused = false, isEditMode = false, isMorphing = false;
-        
-        const shapeNames = ["NÚCLEO ESFÉRICO", "SISTEMA SATURNO", "MÖBIUS CORE"];
-        let currentShapeIndex = 2; 
+
+        const shapeNames = ["NÚCLEO ESFÉRICO", "SISTEMA SATURNO", "MÖBIUS CORE", "TOROIDE", "ESPIRAL GALÁCTICA", "HÉLICE ADN"];
+        let currentShapeIndex = 2;
         let lastHandPos = { x: 0.5, y: 0.5 }, lastTwoHandDist = 0;
         let fingerTip3D = new THREE.Vector3();
         let alertTimeout;
@@ -68,27 +125,32 @@
         let morphTargetPositions = new Float32Array(particleCount * 3);
         let baseColors = new Float32Array(particleCount * 3);
 
-        function showAlert(text) {
+        window.showAlert = function (text) {
             const hud = document.getElementById('hud-alert');
             hud.innerText = text; hud.style.opacity = "1";
             clearTimeout(alertTimeout);
             alertTimeout = setTimeout(() => { hud.style.opacity = "0"; }, 800);
-        }
+        };
 
-        function togglePause() {
+        window.togglePause = function () {
             isPaused = !isPaused;
             document.getElementById('pause-btn').innerText = isPaused ? "SISTEMA PAUSADO" : "LINK ACTIVO";
             document.getElementById('pause-btn').classList.toggle('paused');
             showAlert(isPaused ? "STANDBY" : "ONLINE");
-        }
+        };
 
-        function toggleEdit() {
+        window.toggleHelp = function () {
+            const ov = document.getElementById('help-overlay');
+            ov.style.display = (ov.style.display === 'flex') ? 'none' : 'flex';
+        };
+
+        window.toggleEdit = function () {
             isEditMode = !isEditMode;
             document.getElementById('edit-btn').innerText = isEditMode ? "MODO: EXTRACCIÓN" : "MODO: NAVEGACIÓN";
             document.getElementById('edit-btn').classList.toggle('active');
-            if(isEditMode) targetPos.set(0,0,0);
+            if (isEditMode) targetPos.set(0, 0, 0);
             showAlert(isEditMode ? "PRECISION EXTRACTOR" : "NAVEGACIÓN");
-        }
+        };
 
         function init() {
             scene = new THREE.Scene();
@@ -97,11 +159,18 @@
             renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
             document.body.appendChild(renderer.domElement);
+            renderer.domElement.style.zIndex = "1";
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
 
             geometry = new THREE.BufferGeometry();
             const pos = new Float32Array(particleCount * 3);
             const cols = new Float32Array(particleCount * 3);
-            
+
             for (let i = 0; i < particleCount; i++) {
                 const isOrange = Math.random() > 0.82;
                 baseColors[i*3] = isOrange ? 1.0 : 0.05;
@@ -109,20 +178,24 @@
                 baseColors[i*3+2] = isOrange ? 0.05 : 1.0;
                 cols[i*3] = baseColors[i*3]; cols[i*3+1] = baseColors[i*3+1]; cols[i*3+2] = baseColors[i*3+2];
             }
-            
+
             geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
             geometry.setAttribute('color', new THREE.BufferAttribute(cols, 3));
             points = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.08, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
             scene.add(points);
             calculateShapeTargets(2);
-            
+
             const p = geometry.attributes.position.array;
-            for(let i=0; i<p.length; i++) p[i] = morphTargetPositions[i];
+            for (let i = 0; i < p.length; i++) p[i] = morphTargetPositions[i];
         }
 
+        // distancia normalizada aprox por el tamano de la mano (wrist a base del dedo medio)
+        // para que el umbral de puno no dependa tanto de que tan cerca este la mano de la camara
         function checkFist(hand) {
-            const d = (Math.hypot(hand[8].x - hand[0].x, hand[8].y - hand[0].y) + Math.hypot(hand[12].x - hand[0].x, hand[12].y - hand[0].y)) / 2;
-            return d < 0.22; 
+            const scale = Math.hypot(hand[9].x - hand[0].x, hand[9].y - hand[0].y) || 0.001;
+            const d = (Math.hypot(hand[8].x - hand[0].x, hand[8].y - hand[0].y) +
+                       Math.hypot(hand[12].x - hand[0].x, hand[12].y - hand[0].y)) / 2;
+            return (d / scale) < 1.35;
         }
 
         function calculateShapeTargets(index) {
@@ -141,30 +214,101 @@
                         const a = Math.random() * Math.PI * 2; const r = 6.5 + Math.random() * 4.5;
                         x = r * Math.cos(a); y = (Math.random()-0.5)*0.3; z = r * Math.sin(a);
                     }
-                } else {
+                } else if (index === 2) {
                     const u = (i / particleCount) * Math.PI * 2; const v = (Math.random() - 0.5) * 4.2;
                     x = (8.5 + v * Math.cos(u / 2)) * Math.cos(u);
                     y = (5.0 + v * Math.cos(u / 2)) * Math.sin(u);
                     z = v * Math.sin(u / 2) * 2.8;
+                } else if (index === 3) {
+                    // toroide
+                    const R = 6.5, r = 2.3;
+                    const u = Math.random() * Math.PI * 2, v = Math.random() * Math.PI * 2;
+                    x = (R + r * Math.cos(v)) * Math.cos(u);
+                    z = (R + r * Math.cos(v)) * Math.sin(u);
+                    y = r * Math.sin(v);
+                } else if (index === 4) {
+                    // espiral galactica, 3 brazos
+                    const arms = 3;
+                    const t = Math.random();
+                    const arm = i % arms;
+                    const r = t * 11.5 + 0.3;
+                    const angle = t * Math.PI * 5 + arm * (Math.PI * 2 / arms) + (Math.random() - 0.5) * 0.35;
+                    x = r * Math.cos(angle);
+                    z = r * Math.sin(angle);
+                    y = (Math.random() - 0.5) * 0.6 * (1 - t * 0.7);
+                } else {
+                    // doble helice ADN
+                    const R = 3.2, height = 18, turns = 3.5;
+                    const t = (i / particleCount);
+                    const ang = t * Math.PI * 2 * turns;
+                    const strand = i % 2;
+                    const offset = strand === 0 ? 0 : Math.PI;
+                    x = R * Math.cos(ang + offset);
+                    z = R * Math.sin(ang + offset);
+                    y = t * height - height / 2;
                 }
                 morphTargetPositions[ix] = x; morphTargetPositions[ix+1] = y; morphTargetPositions[ix+2] = z;
             }
         }
 
-        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
-        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        // ---------------------------------------------------------------- camara + manos
 
-        hands.onResults((res) => {
-            if (isPaused || !res.multiHandLandmarks) return;
-            const numHands = res.multiHandLandmarks.length;
+        const video = document.getElementById('video');
+        const camSelect = document.getElementById('camSelect');
+        let currentStream = null;
+        let handLandmarker = null;
+
+        async function listCameras() {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const cams = devices.filter(d => d.kind === 'videoinput');
+            camSelect.innerHTML = '';
+            cams.forEach((d, i) => {
+                const opt = document.createElement('option');
+                opt.value = d.deviceId;
+                opt.textContent = d.label || `Camara ${i + 1}`;
+                camSelect.appendChild(opt);
+            });
+            return cams;
+        }
+
+        async function startCamera(deviceId) {
+            if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+            const constraints = { video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' } };
+            currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = currentStream;
+            await video.play();
+        }
+
+        camSelect.addEventListener('change', async () => {
+            try { await startCamera(camSelect.value); }
+            catch (err) { showError('No se pudo cambiar de camara: ' + err.message); }
+        });
+
+        async function createLandmarker(delegate) {
+            const vision = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+            );
+            return HandLandmarker.createFromOptions(vision, {
+                baseOptions: { modelAssetPath: MODEL_URL, delegate },
+                runningMode: "VIDEO",
+                numHands: 2,
+                minHandDetectionConfidence: 0.6,
+                minHandPresenceConfidence: 0.6,
+                minTrackingConfidence: 0.6,
+            });
+        }
+
+        function processHands(landmarks) {
+            const numHands = landmarks.length;
 
             if (numHands === 2) {
-                const h1 = res.multiHandLandmarks[0], h2 = res.multiHandLandmarks[1];
+                const h1 = landmarks[0], h2 = landmarks[1];
                 const f1 = checkFist(h1), f2 = checkFist(h2);
                 if ((f1 || f2) && !isEditMode) {
                     const activeHand = f1 ? h1 : h2;
                     targetRotation.y += (activeHand[9].x - lastHandPos.x) * 12;
                     targetRotation.x += (activeHand[9].y - lastHandPos.y) * 12;
+                    lastHandPos = { x: activeHand[9].x, y: activeHand[9].y };
                     showAlert("MANUAL ROTATION");
                 } else {
                     const d = Math.hypot(h1[9].x - h2[9].x, h1[9].y - h2[9].y);
@@ -173,22 +317,22 @@
                         showAlert("CORE SCALING");
                     }
                     lastTwoHandDist = d;
+                    lastHandPos = { x: (h1[9].x + h2[9].x) / 2, y: (h1[9].y + h2[9].y) / 2 };
                 }
             } else if (numHands === 1) {
                 lastTwoHandDist = 0;
-                const h = res.multiHandLandmarks[0];
-                const isFist = checkFist(h);
-                if (isFist && !isEditMode) {
+                const h = landmarks[0];
+                const fist = checkFist(h);
+                if (fist && !isEditMode) {
                     targetRotation.y += (h[9].x - lastHandPos.x) * 12;
                     targetRotation.x += (h[9].y - lastHandPos.y) * 12;
                     showAlert("MANUAL ROTATION");
-                } else if (!isFist) {
+                } else if (!fist) {
                     if (!isEditMode) {
                         targetPos.x = (0.5 - h[9].x) * 25; targetPos.y = (0.5 - h[9].y) * 15;
-                        // --- SWAP RESTAURADO ---
                         const dx = h[9].x - lastHandPos.x;
                         if (Math.abs(dx) > 0.35 && !isMorphing) {
-                            currentShapeIndex = (currentShapeIndex + 1) % 3;
+                            currentShapeIndex = (currentShapeIndex + 1) % shapeNames.length;
                             calculateShapeTargets(currentShapeIndex);
                             showAlert("CORE SWAP");
                         }
@@ -199,16 +343,37 @@
                 }
                 lastHandPos = { x: h[9].x, y: h[9].y };
             }
+        }
+
+        function setShapeIndex(idx) {
+            currentShapeIndex = idx;
+            calculateShapeTargets(idx);
+            showAlert("CORE SWAP");
+        }
+        window.setShapeIndex = setShapeIndex;
+        window.addEventListener('keydown', e => {
+            if (e.key >= '1' && e.key <= '6') {
+                const idx = parseInt(e.key) - 1;
+                if (idx < shapeNames.length) setShapeIndex(idx);
+            } else if (e.key === '?' || e.key === 'h') {
+                toggleHelp();
+            }
         });
 
-        const v = document.getElementById('video');
-        const cam = new Camera(v, { onFrame: async () => { await hands.send({image: v}); }, width: 640, height: 480 });
-
-        init();
-        cam.start();
+        // ---------------------------------------------------------------- loop
 
         function animate() {
             requestAnimationFrame(animate);
+
+            if (handLandmarker && !isPaused && video.readyState >= 2) {
+                try {
+                    const result = handLandmarker.detectForVideo(video, performance.now());
+                    if (result.landmarks && result.landmarks.length) processHands(result.landmarks);
+                } catch (err) {
+                    showError('Error de deteccion: ' + err.message);
+                }
+            }
+
             const p = geometry.attributes.position.array;
             const c = geometry.attributes.color.array;
 
@@ -228,10 +393,10 @@
                     const ix = i * 3;
                     const dx = locF.x - p[ix], dy = locF.y - p[ix+1], dz = locF.z - p[ix+2];
                     const d2 = dx*dx + dy*dy + dz*dz;
-                    if (d2 < 4) { 
-                        const force = (1 - d2/4) * 0.4; 
+                    if (d2 < 4) {
+                        const force = (1 - d2/4) * 0.4;
                         p[ix] += dx * force; p[ix+1] += dy * force; p[ix+2] += dz * force;
-                        c[ix] = 1; c[ix+1] = 1; c[ix+2] = 1; 
+                        c[ix] = 1; c[ix+1] = 1; c[ix+2] = 1;
                     } else {
                         p[ix] += (morphTargetPositions[ix] - p[ix]) * 0.01;
                         p[ix+1] += (morphTargetPositions[ix+1] - p[ix+1]) * 0.01;
@@ -254,7 +419,33 @@
             }
             renderer.render(scene, camera);
         }
-        animate();
+
+        // ---------------------------------------------------------------- arranque
+
+        document.getElementById('start').addEventListener('click', async function onStart() {
+            this.textContent = 'cargando nucleo...';
+            try {
+                await startCamera(null);
+                await listCameras();
+                const track = currentStream.getVideoTracks()[0];
+                const settings = track.getSettings();
+                if (settings.deviceId) camSelect.value = settings.deviceId;
+
+                try {
+                    handLandmarker = await createLandmarker('GPU');
+                } catch (e) {
+                    showError('GPU fallo, usando CPU: ' + e.message);
+                    handLandmarker = await createLandmarker('CPU');
+                }
+
+                init();
+                animate();
+                this.style.display = 'none';
+            } catch (err) {
+                this.textContent = 'Error: ' + err.message + '\n(toca para reintentar)';
+                showError(err.stack || String(err));
+            }
+        });
     </script>
 </body>
 </html>
