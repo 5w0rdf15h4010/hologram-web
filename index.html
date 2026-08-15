@@ -2,58 +2,81 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Spectre Daemon | Core Swap v9.9.7</title>
     <style>
-        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
-        #ui {
-            position: absolute; top: 20px; left: 20px; color: #00f2ff;
-            background: rgba(0, 15, 30, 0.9); padding: 20px; border: 2px solid #00f2ff;
-            border-radius: 10px; pointer-events: none; z-index: 10;
+        :root { --vh: 1vh; }
+        html, body {
+            margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif;
+            height: calc(var(--vh, 1vh) * 100);
+            touch-action: none; -webkit-user-select: none; user-select: none;
+            overscroll-behavior: none;
         }
-        .controls { position: absolute; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 20; }
+        #ui {
+            position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; color: #00f2ff;
+            background: rgba(0, 15, 30, 0.9); padding: clamp(10px, 2.5vw, 20px);
+            border: 2px solid #00f2ff; border-radius: 10px; pointer-events: none; z-index: 10;
+            font-size: clamp(11px, 2.4vw, 15px); max-width: 60vw;
+        }
+        .controls {
+            position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px;
+            display: flex; flex-direction: column; gap: 8px; z-index: 20;
+            max-width: 42vw;
+        }
         button, select {
-            padding: 12px 20px; font-weight: bold; cursor: pointer;
+            padding: clamp(8px, 2vw, 12px) clamp(10px, 2.5vw, 20px); font-weight: bold; cursor: pointer;
             background: rgba(0, 242, 255, 0.1); color: #00f2ff;
             border: 2px solid #00f2ff; border-radius: 5px;
-            transition: all 0.3s; pointer-events: auto; min-width: 180px;
-            font-family: inherit;
+            transition: all 0.3s; pointer-events: auto; min-width: 0; width: 100%;
+            font-family: inherit; font-size: clamp(11px, 2.4vw, 14px);
+            box-sizing: border-box;
         }
         button:hover { background: rgba(0, 242, 255, 0.3); box-shadow: 0 0 10px #00f2ff; }
         #edit-btn.active { background: #ffaa00; color: #000; border-color: #ffaa00; box-shadow: 0 0 15px #ffaa00; }
         #pause-btn.paused { border-color: #ff4400; color: #ff4400; background: rgba(255, 68, 0, 0.1); }
         #hud-alert {
             position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-            color: #00f2ff; font-size: 2em; font-weight: bold; letter-spacing: 5px;
+            color: #00f2ff; font-size: clamp(1.1em, 5vw, 2em); font-weight: bold; letter-spacing: 3px;
             text-transform: uppercase; pointer-events: none; opacity: 0;
             transition: opacity 0.3s; text-shadow: 0 0 20px #00f2ff; z-index: 5;
+            text-align: center; width: 90vw;
         }
         video { transform: scaleX(-1); position: absolute; opacity: 0; pointer-events: none; }
         #start {
             position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-            background: #000; color: #00f2ff; font-family: inherit; font-size: 16px; cursor: pointer;
+            background: #000; color: #00f2ff; font-family: inherit; font-size: clamp(13px, 3.5vw, 16px); cursor: pointer;
             z-index: 100; text-align: center; line-height: 1.6; padding: 20px; box-sizing: border-box;
         }
         #errbox {
             position: absolute; bottom: 0; left: 0; right: 0; background: rgba(120,0,0,0.85); color: #fff;
-            font-size: 12px; padding: 10px; display: none; z-index: 200; max-height: 40%; overflow: auto;
+            font-size: 11px; padding: 10px; display: none; z-index: 200; max-height: 40%; overflow: auto;
             white-space: pre-wrap; font-family: monospace;
         }
-        #help-btn { min-width: auto; width: 44px; align-self: flex-end; }
+        #help-btn { min-width: auto; width: 100%; align-self: flex-end; }
         #help-overlay {
             position: absolute; inset: 0; background: rgba(0,0,0,0.75); z-index: 150;
-            display: none; align-items: center; justify-content: center;
+            display: none; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
         }
         #help-panel {
             background: rgba(0,15,30,0.97); border: 2px solid #00f2ff; border-radius: 10px;
-            color: #cdefff; padding: 24px 28px; max-width: 420px; width: 88%;
-            box-shadow: 0 0 25px rgba(0,242,255,0.35);
+            color: #cdefff; padding: clamp(16px, 4vw, 24px) clamp(18px, 5vw, 28px); max-width: 420px; width: 100%;
+            box-shadow: 0 0 25px rgba(0,242,255,0.35); max-height: 85vh; overflow: auto;
+            box-sizing: border-box;
         }
-        #help-panel h2 { color: #00f2ff; margin-top: 0; font-size: 16px; letter-spacing: 2px; }
-        #help-panel table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 14px; }
-        #help-panel td { padding: 5px 0; border-bottom: 1px solid rgba(0,242,255,0.15); }
-        #help-panel td:first-child { color: #ffaa00; font-weight: bold; white-space: nowrap; padding-right: 14px; }
+        #help-panel h2 { color: #00f2ff; margin-top: 0; font-size: clamp(13px, 3.5vw, 16px); letter-spacing: 2px; }
+        #help-panel table { width: 100%; border-collapse: collapse; font-size: clamp(11px, 3vw, 13px); margin-bottom: 14px; }
+        #help-panel td { padding: 6px 0; border-bottom: 1px solid rgba(0,242,255,0.15); }
+        #help-panel td:first-child { color: #ffaa00; font-weight: bold; padding-right: 12px; }
         #help-panel button { width: 100%; min-width: 0; }
+
+        @media (max-width: 520px) {
+            #ui { max-width: 55vw; }
+            .controls { max-width: 46vw; }
+        }
+        @media (orientation: landscape) and (max-height: 480px) {
+            #ui, .controls { top: 6px; }
+            #ui { padding: 8px 10px; }
+        }
     </style>
 </head>
 <body>
@@ -94,6 +117,16 @@
 
     <video id="video" playsinline muted></video>
 
+    <script>
+      // fix de altura real de viewport en moviles (barra de direcciones)
+      function setVH() {
+        document.documentElement.style.setProperty('--vh', (window.innerHeight * 0.01) + 'px');
+      }
+      setVH();
+      window.addEventListener('resize', setVH);
+      window.addEventListener('orientationchange', setVH);
+    </script>
+
     <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
 
     <script type="module">
@@ -110,7 +143,8 @@
         }
 
         let scene, camera, renderer, points, geometry;
-        const particleCount = 20000;
+        const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 768;
+        const particleCount = isMobile ? 8000 : 20000;
         let isPaused = false, isEditMode = false, isMorphing = false;
 
         const shapeNames = ["NÚCLEO ESFÉRICO", "SISTEMA SATURNO", "MÖBIUS CORE", "TOROIDE", "ESPIRAL GALÁCTICA", "HÉLICE ADN"];
@@ -156,7 +190,8 @@
             scene = new THREE.Scene();
             camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
             camera.position.z = 22;
-            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer = new THREE.WebGLRenderer({ antialias: !isMobile });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
             renderer.setSize(window.innerWidth, window.innerHeight);
             document.body.appendChild(renderer.domElement);
             renderer.domElement.style.zIndex = "1";
@@ -273,8 +308,14 @@
 
         async function startCamera(deviceId) {
             if (currentStream) currentStream.getTracks().forEach(t => t.stop());
-            const constraints = { video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' } };
-            currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+            const videoConstraints = deviceId
+                ? { deviceId: { exact: deviceId } }
+                : { facingMode: 'user' };
+            if (isMobile) {
+                videoConstraints.width = { ideal: 480 };
+                videoConstraints.height = { ideal: 360 };
+            }
+            currentStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
             video.srcObject = currentStream;
             await video.play();
         }
